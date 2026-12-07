@@ -42,17 +42,19 @@
       <div class="item-wrapper">
         <div class="title">Roll & Chop</div>
         <div class="description">Rolls your ship into a new epoch before chopping it</div>
-        <button 
-        class:disabled={tRollChop.length > 0}
-        class="super" on:click={()=>urbitRollChop(patp)}>
-        {#if tRollChop.length < 1 || tRollChop == "done"}
-          Roll & Chop
-        {:else if tRollChop == "success"}
-          Success!
-        {:else if tRollChop == "error"}
-          Error!
-        {:else}
-          {tRollChop.charAt(0).toUpperCase() + tRollChop.slice(1)}
+        <button
+          disabled={!!tRollChop && !tRollChop.startsWith('error: ')}
+          class="super" on:click={() => urbitRollChop(patp)}>
+          {#if !tRollChop || tRollChop.startsWith('error: ')}
+            Roll & Chop
+          {:else if tRollChop === 'success'}
+            Success!
+          {:else}
+            {tRollChop.charAt(0).toUpperCase() + tRollChop.slice(1)}
+          {/if}
+        </button>
+        {#if tRollChop.startsWith('error: ')}
+          <p role="alert">{tRollChop.slice(7)}</p>
         {/if}
       </div>
     </div>

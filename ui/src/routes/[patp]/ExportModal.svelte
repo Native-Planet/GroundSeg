@@ -1,135 +1,81 @@
 <script>
-  import {
-    wsPort,
-    exportUrbitShip,
-    exportUrbitBucket
-  } from '#lib/stores/websocket.js'
-  import { loadSession } from '#lib/stores/gs-crypto.js'
-
-  import { structure } from '#lib/stores/data.js'
-
-  // Modal
-  import Modal from '#lib/Modal.svelte'
-  import { modals } from 'svelte-modals'
-
-
   import { page } from '$app/state'
+  import { loadSession } from '#lib/stores/gs-crypto.js'
+  import { wsPort, exportUrbitShip, exportUrbitBucket } from '#lib/stores/websocket.js'
+  import { structure } from '#lib/stores/data.js'
+  import Modal from '#lib/Modal.svelte'
 
-  let { patp, isOpen } = $props();
+  let { patp, isOpen } = $props()
+  let error = $state('')
+  let transition = $derived($structure?.urbits?.[patp]?.transition || {})
+  let exports = $derived([
+    { label: 'Ship', container: patp, state: transition.exportShip, progress: transition.shipCompressed, prepare: exportUrbitShip },
+    { label: 'Storage', container: 'rustfs_' + patp, state: transition.exportBucket, progress: transition.bucketCompressed, prepare: exportUrbitBucket }
+  ])
 
-
-
-
-
-  let shipExported = $state(false)
-  let bucketExported = $state(false)
-
-  const execIfShipChanged = async state => {
-    if (state == "ready")
-      await requestExport(patp)
-    return state
-  }
-
-  const execIfBucketChanged = async state => {
-    if (state == "ready")
-      await requestExport("rustfs_"+patp)
-    return state
-  }
-
-  const requestExport = async (container) => {
-    // get token
-    let token = await loadSession();
-    if (!token.id || !token.token) {
-      return;
+  async function handleExport(item) {
+    const session = await loadSession()
+    if (!session?.token || !session.id) {
+      error = 'Sign in to the GroundSeg dashboard to export.'
+      return
     }
-    // send request
-    const hostname = page.url.hostname
-    const response = await fetch("http://"+hostname+":"+ $wsPort +"/export/"+container, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(token)
-    });
-
-    console.log(response)
-
-    // handle response
-    if (response.ok) {
-      // Handle as Blob (file)
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.style.display = 'none';
-      a.href = url;
-      // the filename you want
-      a.download = container+'.zip';
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      if (container == patp) {
-        shipExported = true
-      } else {
-        bucketExported = true
-      }
-    } else {
-      console.log("Error:", response.status);
+    error = ''
+    if (item.state !== 'ready') {
+      item.prepare(patp)
+      return
     }
+    const url = new URL(page.url.origin)
+    url.hostname = process.env.GS_CUSTOM_HOSTNAME || page.url.hostname
+    url.port = $wsPort
+    url.pathname = '/export/' + encodeURIComponent(item.container)
+    const form = document.createElement('form')
+    form.method = 'post'
+    form.action = url.href
+    form.target = '_blank'
+    form.rel = 'noopener'
+    for (const [name, value] of Object.entries(session)) {
+      const input = document.createElement('input')
+      input.type = 'hidden'
+      input.name = name
+      input.value = value
+      form.append(input)
+    }
+    document.body.append(form)
+    form.submit()
+    form.remove()
   }
-  let transition = $derived(($structure?.urbits?.[patp]?.transition) || {})
-  let tExportShip = $derived((transition?.exportShip) || "")
-  let tShipCompressed = $derived((transition?.shipCompressed) || 0)
-  let shipChanged = $derived(execIfShipChanged(tExportShip))
-  let tExportBucket = $derived((transition?.exportBucket) || "")
-  let tBucketCompressed = $derived((transition?.bucketCompressed) || 0)
-  let bucketChanged = $derived(execIfBucketChanged(tExportBucket))
-  let startramRegistered = $derived(($structure?.profile?.startram?.info?.registered) || false)
 </script>
 
 <Modal>
   {#if isOpen}
-  <div class="wrapper">
-    <!-- debug
-    <div>urbit: {JSON.stringify(tExportShip)}, storage: {JSON.stringify(tExportBucket)}</div>
-    <div>tShipCompressed: {JSON.stringify(tShipCompressed)}</div>
-    <div>tBucketCompressed: {JSON.stringify(tBucketCompressed)}</div>
-    -->
-    <div class="header">Export: <strong>{patp}</strong></div>
-    <div class="name">Export Urbit Ship</div>
-    <button
-      disabled={(tExportShip != "") || shipExported}
-      onclick={()=>exportUrbitShip(patp)}
-      >
-      {#if shipExported}
-        Ship Exported
-      {:else if tShipCompressed > 0}
-        Compressing..{tShipCompressed}%
-      {:else if tExportShip == "stopping"}
-        Stopping Your Ship
-      {:else if tExportShip == "ready"}
-        Getting Zip File Ready
-      {:else}
-        Export Ship
-      {/if}
-    </button>
-    <div class="name">Export Storage</div>
-    <button
-      disabled={(tExportBucket != "") || bucketExported}
-      onclick={()=>exportUrbitBucket(patp)}
-      >
-      {#if bucketExported}
-        Storage Exported
-      {:else if tBucketCompressed > 0}
-        Compressing..{tBucketCompressed}%
-      {:else if tExportBucket == "stopping"}
-        Stopping The Container
-      {:else if tExportBucket == "ready"}
-        Getting Zip File Ready
-      {:else}
-        Export Storage
-      {/if}
-    </button>
-  </div>
+    <div class="wrapper">
+      <div class="header">Export <strong>{patp}</strong></div>
+      {#each exports as item (item.container)}
+        <div class="name">{item.label}</div>
+        {#if item.container === patp && !item.state}
+          <p>Exporting stops the ship and leaves it offline for transfer.</p>
+        {/if}
+        <button
+          disabled={item.state === 'stopping' || item.state === 'compressing'}
+          onclick={() => handleExport(item)}>
+          {#if item.state === 'ready'}
+            Download {item.label} ZIP
+          {:else if item.state === 'compressing'}
+            Compressing {item.progress || 0}%
+          {:else if item.state === 'stopping'}
+            Stopping Ship
+          {:else}
+            Export {item.label}
+          {/if}
+        </button>
+        {#if item.state === 'ready'}
+          <p>Download available for one hour after preparation.</p>
+        {:else if item.state?.startsWith('error: ')}
+          <p role="alert">{item.state.slice(7)}</p>
+        {/if}
+      {/each}
+      {#if error}<p role="alert">{error}</p>{/if}
+    </div>
   {/if}
 </Modal>
 
@@ -160,10 +106,6 @@
     letter-spacing: -1.44px;
     max-width: 460px;
     margin: 32px 0 16px 0;
-  }
-  .button-wrapper {
-    display: flex;
-    gap: 48px;
   }
   button {
     display: inline-flex;
