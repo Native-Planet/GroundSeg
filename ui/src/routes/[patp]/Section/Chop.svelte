@@ -44,7 +44,7 @@
 <div class="section">
   <div class="section-left">
     <div class="section-title">Chop</div>
-    <div class="section-description">This function will trunctate your ship logs, freeing disk space. We recommend configuring automatic chop</div>
+    <div class="section-description">Rolls your ship into a new epoch and trims its event log to free disk space.</div>
     <div class="check-wrapper" class:disabled={loading}>
       <div class="checkbox" on:click={handleToggleChop}>
         {#if chopOnUpgrade}
@@ -58,20 +58,21 @@
     <div class="btn-wrapper">
       <div class="spacer"></div>
       <button
-        class:disabled={tRollChop.length > 0}
-        class="super" on:click={()=>urbitRollChop(patp)}>
-        {#if tRollChop.length < 1 || tRollChop == "done"}
-          Chop
-        {:else if tRollChop == "success"}
+        disabled={!!tRollChop && !tRollChop.startsWith('error: ')}
+        class="super" on:click={() => urbitRollChop(patp)}>
+        {#if !tRollChop || tRollChop.startsWith('error: ')}
+          Roll & Chop
+        {:else if tRollChop === 'success'}
           Success!
-        {:else if tRollChop == "error"}
-          Error!
         {:else}
           {tRollChop.charAt(0).toUpperCase() + tRollChop.slice(1)}
         {/if}
       </button>
       <button class="super chop" on:click={handleModal}>Set Auto</button> 
     </div>
+    {#if tRollChop.startsWith('error: ')}
+      <p role="alert">{tRollChop.slice(7)}</p>
+    {/if}
   </div>
 </div>
 
@@ -142,7 +143,7 @@
     cursor: pointer;
   }
   .error {color: red;}
-  .disabled {
+  button:disabled, .disabled {
     pointer-events: none;
     opacity: .6;
   }

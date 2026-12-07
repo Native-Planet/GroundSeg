@@ -38,9 +38,9 @@ func UrbitHandler(msg []byte) error {
 		return toggleAlias(patp, shipConf)
 		// exports
 	case "export-bucket":
-		return exportBucket(patp, urbitPayload, shipConf)
+		return prepareExport(patp, true)
 	case "export-ship":
-		return exportShip(patp, urbitPayload, shipConf)
+		return prepareExport(patp, false)
 	// set custom domains
 	case "set-urbit-domain":
 		return setUrbitDomain(patp, urbitPayload, shipConf)
@@ -895,42 +895,85 @@ func deleteShip(patp string, shipConf structs.UrbitDocker) error {
 	return nil
 }
 
-func exportShip(patp string, urbitPayload structs.WsUrbitPayload, shipConf structs.UrbitDocker) error {
-	docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: "exportShip", Event: "stopping"}
-	update := make(map[string]structs.UrbitDocker)
-	shipConf.BootStatus = "noboot"
-	update[patp] = shipConf
-	if err := config.UpdateUrbitConfig(update); err != nil {
-		return fmt.Errorf("Couldn't update urbit config: %v", err)
+func prepareExport(patp string, bucket bool) error {
+	container, transition, compressed := patp, "exportShip", "shipCompressed"
+	if bucket {
+		container, transition, compressed = docker.GetObjectStoreContainerName(patp), "exportBucket", "bucketCompressed"
 	}
-	// stop container
-	if err := click.BarExit(patp); err != nil {
-		zap.L().Error(fmt.Sprintf("%v", err))
-		if err := docker.StopContainerByName(patp); err != nil {
+	state := func(event string) {
+		docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transition, Event: event}
+	}
+	if !configuredPier(patp) {
+		return fmt.Errorf("unknown ship %q", patp)
+	}
+	done, err := beginShipMaintenance(container, "export")
+	if err != nil {
+		if !sameMaintenance(err, "export") {
+			state("error: " + err.Error())
+		}
+		return err
+	}
+	if exporter.ReportReady(container, state) {
+		done()
+		return nil
+	}
+	go func() {
+		defer done()
+		report := func(percent int) {
+			docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: compressed, Value: percent}
+		}
+		if err := buildExport(patp, container, state, report); err != nil {
+			zap.L().Error(fmt.Sprintf("Export of %s failed: %v", container, err))
+			state("error: " + err.Error())
+			return
+		}
+		state("ready")
+	}()
+	return nil
+}
+
+func buildExport(patp, container string, state func(string), report func(int)) (exportErr error) {
+	if container == patp {
+		ship, err := docker.FindContainer(patp)
+		if err != nil {
+			return err
+		}
+		conf := config.UrbitConf(patp)
+		running := ship.State == "running"
+		desired := currentDesiredStatus(patp, ship.Status, conf.BootStatus)
+		if err := setShipBootStatus(patp, "noboot"); err != nil {
+			return err
+		}
+		updateDesiredContainerStatus(patp, "stopped")
+		// The ship stays offline for transfer once the archive is complete.
+		defer func() {
+			if exportErr != nil {
+				restoreAfterMaintenanceError(patp, conf.BootStatus, desired, running)
+			}
+		}()
+		state("stopping")
+		if running {
+			if err := click.BarExit(patp); err != nil {
+				if err := docker.StopContainerByName(patp); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := docker.WaitForExit(ship.ID, 10*time.Minute); err != nil {
 			return err
 		}
 	}
-	// whitelist the patp token pair
-	if err := exporter.WhitelistContainer(patp, urbitPayload.Token); err != nil {
-		return err
-	}
-	// transition: ready
-	docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: "exportShip", Event: "ready"}
-	return nil
-}
-
-func exportBucket(patp string, urbitPayload structs.WsUrbitPayload, shipConf structs.UrbitDocker) error {
-	containerName := docker.GetObjectStoreContainerName(patp)
-	// whitelist the patp token pair
-	if err := exporter.WhitelistContainer(containerName, urbitPayload.Token); err != nil {
-		return err
-	}
-	// transition: ready
-	docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: "exportBucket", Event: "ready"}
-	return nil
+	report(0)
+	state("compressing")
+	return exporter.Prepare(container, report, func() { state("") })
 }
 
 func togglePower(patp string, shipConf structs.UrbitDocker) error {
+	done, err := beginShipMaintenance(patp, "power")
+	if err != nil {
+		return err
+	}
+	defer done()
 	docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: "togglePower", Event: "loading"}
 	defer func() {
 		docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: "togglePower", Event: ""}
@@ -1395,6 +1438,9 @@ func rollChopPier(patp string, shipConf structs.UrbitDocker) error {
 func performChop(patp string, shipConf structs.UrbitDocker, transitionType string, rollBeforeChop bool, autoTriggered bool) error {
 	done, err := beginShipMaintenance(patp, transitionType)
 	if err != nil {
+		if !sameMaintenance(err, transitionType) {
+			docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType, Event: "error: " + err.Error()}
+		}
 		return err
 	}
 	defer done()
@@ -1410,25 +1456,16 @@ func performChop(patp string, shipConf structs.UrbitDocker, transitionType strin
 		if maintenanceChanged {
 			restoreAfterMaintenanceError(patp, previousBootStatus, previousDesiredStatus, shouldRestart)
 		}
-		docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType, Event: "error"}
+		docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType, Event: "error: " + err.Error()}
 		return err
 	}
-	defer func() {
-		time.Sleep(3 * time.Second)
-		docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType, Event: ""}
-		zap.L().Info(fmt.Sprintf("Chop for %s, ran defer", patp))
-	}()
 
-	statuses, err := docker.GetShipStatus([]string{patp})
+	ship, err := docker.FindContainer(patp)
 	if err != nil {
-		return chopError(fmt.Errorf("Failed to get ship status for %s: %v", patp, err))
+		return chopError(err)
 	}
-	status, exists := statuses[patp]
-	if !exists {
-		return chopError(fmt.Errorf("Failed to get ship status for %s: status doesn't exist!", patp))
-	}
-	isRunning := strings.Contains(status, "Up")
-	previousDesiredStatus = currentDesiredStatus(patp, status, previousBootStatus)
+	isRunning := ship.State == "running"
+	previousDesiredStatus = currentDesiredStatus(patp, ship.Status, previousBootStatus)
 	shouldRestart = isRunning || previousDesiredStatus == "running" || previousBootStatus == "boot"
 	// prevent die/stop watchers from restarting the ship while maintenance exits are expected
 	if containerState, exists := config.GetContainerState()[patp]; exists {
@@ -1444,14 +1481,14 @@ func performChop(patp string, shipConf structs.UrbitDocker, transitionType strin
 				return chopError(fmt.Errorf("Failed to stop ship for chop %s: %v", patp, err))
 			}
 		}
-		if err := WaitCompleteWithTimeout(patp, 10*time.Minute); err != nil {
+		if _, err := docker.WaitForExit(ship.ID, 10*time.Minute); err != nil {
 			return chopError(err)
 		}
 	}
 
 	bootStatus := "chop"
 	if rollBeforeChop {
-		docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType, Event: "rolling"}
+		docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType, Event: "rolling & chopping"}
 		zap.L().Info(fmt.Sprintf("Attempting roll & chop for %s", patp))
 		bootStatus = "rollchop"
 	} else {
@@ -1462,16 +1499,18 @@ func performChop(patp string, shipConf structs.UrbitDocker, transitionType strin
 	if err := setShipBootStatus(patp, bootStatus); err != nil {
 		return chopError(fmt.Errorf("Failed to update %s urbit config to %s: %v", patp, bootStatus, err))
 	}
-	if err := startShipWithDesiredStatus(patp, "stopped"); err != nil {
-		return chopError(fmt.Errorf("Failed to start %s maintenance for %s: %v", bootStatus, patp, err))
+	maintenance, err := docker.StartContainer(patp, "vere")
+	if err != nil {
+		return chopError(fmt.Errorf("failed to start %s for %s: %w", bootStatus, patp, err))
 	}
-	if rollBeforeChop {
-		docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType, Event: "chopping"}
-	}
-
-	zap.L().Info(fmt.Sprintf("Waiting for %s to complete for %s", bootStatus, patp))
-	if err := WaitCompleteWithTimeout(patp, 2*time.Hour); err != nil {
+	maintenance.DesiredStatus = "stopped"
+	config.UpdateContainerState(patp, maintenance)
+	exitCode, err := docker.WaitForExit(maintenance.ID, 2*time.Hour)
+	if err != nil {
 		return chopError(err)
+	}
+	if exitCode != 0 {
+		return chopError(fmt.Errorf("%s for %s exited with status %d; see chop.log", bootStatus, patp, exitCode))
 	}
 
 	if shouldRestart {
@@ -1500,6 +1539,8 @@ func performChop(patp string, shipConf structs.UrbitDocker, transitionType strin
 		}
 	}
 	docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType, Event: "success"}
+	time.Sleep(3 * time.Second)
+	docker.UTransBus <- structs.UrbitTransition{Patp: patp, Type: transitionType}
 	return nil
 }
 

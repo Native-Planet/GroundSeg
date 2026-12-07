@@ -1207,3 +1207,24 @@ func addOrGetNetwork(networkName string) (string, error) {
 	}
 	return networkResponse.ID, nil
 }
+
+// WaitForExit waits for the specified container instance and returns its process exit code.
+func WaitForExit(id string, timeout time.Duration) (int64, error) {
+	cli, err := dockerclient.New()
+	if err != nil {
+		return 0, err
+	}
+	defer cli.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	status, failures := cli.ContainerWait(ctx, id, container.WaitConditionNotRunning)
+	select {
+	case err := <-failures:
+		return 0, err
+	case result := <-status:
+		if result.Error != nil {
+			return 0, errors.New(result.Error.Message)
+		}
+		return result.StatusCode, nil
+	}
+}

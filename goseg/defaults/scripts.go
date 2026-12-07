@@ -765,10 +765,10 @@ var (
 		fi
 	fi
 
-	urbit -Lx $ttyflag --loom $loom $dirname || true
-	urbit roll --loom $loom $dirname || true
-	urbit -Lx $ttyflag --loom $loom $dirname || true
-	urbit roll --loom $loom $dirname || true
+	urbit -Lx $ttyflag --loom $loom $dirname
+	urbit roll --loom $loom $dirname
+	urbit -Lx $ttyflag --loom $loom $dirname
+	urbit roll --loom $loom $dirname
 	urbit chop --loom $loom $dirname`
 
 	MeldScript = `#!/bin/bash
