@@ -3,6 +3,7 @@
   import { toggleWifi, connectWifi } from '#lib/stores/websocket.js'
   import { structure } from '#lib/stores/data.js'
   import ToggleButton from '#lib/ToggleButton.svelte'
+  import NoPasswordCheckbox from '#lib/NoPasswordCheckbox.svelte'
 
   import Fa from 'svelte-fa'
   import { faAngleUp, faAngleDown } from '@fortawesome/free-solid-svg-icons';
@@ -11,6 +12,7 @@
   let toChange = false
   let selectedNetwork = ""
   let password = ''
+  let noPassword = false
 
   $: wifi = ($structure?.system?.info?.wifi) || {}
   $: status = (wifi?.status) || false
@@ -18,23 +20,26 @@
   $: networks = (wifi?.networks) || []
 
   $: tWifiConnect = ($structure?.system?.transition?.wifiConnect) || ""
+  $: busy = tWifiConnect.length > 0
 
   afterUpdate(()=>{
     if (!status) {
-      if (showNetworks) {
-        showNetworks = false
-      }
+      showNetworks = false
+      toChange = false
     }
     if (selectedNetwork == active) {
       toChange = false
     }
     if (!toChange) {
       password = ''
+      noPassword = false
     }
   })
 
   // select new network
   const selectNetwork = network => {
+    password = ''
+    noPassword = false
     toChange = true
     selectedNetwork = network
     showNetworks = false
@@ -56,7 +61,7 @@
     {#if status}
       <div class="active">
         <div class="active-title">Network Name</div>
-        <div class="active-selector" class:disabled={tWifiConnect.length > 0} on:click={()=>showNetworks = !showNetworks}>
+        <div class="active-selector" class:disabled={busy} on:click={()=>showNetworks = !showNetworks}>
           {#if toChange}
             <div class="active-text">{selectedNetwork}</div>
           {:else}
@@ -75,7 +80,7 @@
       </div>
 
       {#if showNetworks}
-        <div class="networks" class:disabled={tWifiConnect.length > 0}>
+        <div class="networks" class:disabled={busy}>
           {#each networks as n}
             <div class="network" on:click={()=>{selectNetwork(n)}}>{n}</div>
           {/each}
@@ -84,18 +89,19 @@
 
       {#if toChange}
         <div class="submit">
-          <input disabled={tWifiConnect.length > 0} type="password" placeholder="Wi-Fi Password" bind:value={password} />
+          <input disabled={busy || noPassword} type="password" placeholder="Wi-Fi Password" bind:value={password} />
+          <NoPasswordCheckbox bind:checked={noPassword} disabled={busy} />
           <div class="submit-buttons">
-            <button class="cancel" on:click={()=>toChange = false} disabled={tWifiConnect.length > 0}>Cancel</button>
-            <button disabled={(password.length < 1) || tWifiConnect.length > 0} class="connect" on:click={()=>connectWifi(selectedNetwork,password)}>
-              {#if tWifiConnect.length < 1}
+            <button class="cancel" on:click={()=>toChange = false} disabled={busy}>Cancel</button>
+            <button disabled={busy || (!noPassword && !password)} class="connect" on:click={()=>connectWifi(selectedNetwork, noPassword ? '' : password)}>
+              {#if !busy}
                 Connect
               {:else if tWifiConnect == "connecting"}
                 Attempting to connect..
               {:else if tWifiConnect == "success"}
                 Connected!
               {:else if tWifiConnect == "error"}
-                Failed due to invalid credentials!
+                Could not connect to Wi-Fi
               {/if}
             </button>
           </div>
