@@ -304,9 +304,16 @@ func getConnectedSSID(c *wifi.Client, dev string) string {
 	return ""
 }
 
+func wifiConnectArgs(ssid, password string) []string {
+	args := []string{"dev", "wifi", "connect", ssid}
+	if password != "" {
+		args = append(args, "password", password)
+	}
+	return args
+}
+
 func ConnectToWifi(ssid, password string) error {
-	// Connect to WiFi using nmcli
-	cmd := exec.Command("nmcli", "dev", "wifi", "connect", ssid, "password", password)
+	cmd := exec.Command("nmcli", wifiConnectArgs(ssid, password)...)
 	_, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("failed to connect to wifi: %v", err)

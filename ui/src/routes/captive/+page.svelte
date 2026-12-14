@@ -1,6 +1,7 @@
 <script>
   import Fa from 'svelte-fa'
-  import { faLock } from '@fortawesome/free-solid-svg-icons'
+  import { faAngleRight } from '@fortawesome/free-solid-svg-icons'
+  import NoPasswordCheckbox from '#lib/NoPasswordCheckbox.svelte'
 
   import { slide } from 'svelte/transition'
 	import { quintOut } from 'svelte/easing'
@@ -10,18 +11,20 @@
   let status = ""  // current status
   let selected = "" // selected network to attempt connection
   let pwd = "" // network password
+  let noPassword = false
 
   // reset to home page
   const resetSelected = () => {
     selected = ""
     pwd = ""
+    noPassword = false
     status = ""
   }
 
   // connect to ssid
   const attemptConnect = () => {
     status = "connecting" 
-    submitNetwork(selected,pwd)
+    submitNetwork(selected, noPassword ? "" : pwd)
     //setTimeout(fakeFailureState, 10000)
   }
 
@@ -50,7 +53,7 @@
       {#each ssidArr as ssid}
         <div class="ssid" on:click={()=>selected=ssid}>
           <div class="ssid-name">{ssid}</div>
-          <div class="ssid-lock"><Fa icon={faLock} size="1x"/></div>
+          <div class="ssid-arrow"><Fa icon={faAngleRight} size="1x"/></div>
         </div>
       {/each}
     </div>
@@ -62,7 +65,6 @@
       <div class="label">Network Name</div>
       <div class="ssid">
         <div class="ssid-name">{selected}</div>
-        <div class="ssid-lock"><Fa icon={faLock} size="1x"/></div>
       </div>
       {#if status == "connecting"}
         <div class="status-state"
@@ -95,10 +97,11 @@
         </div>
       {:else}
         <div class="label">Network Password</div>
-        <input type="password" placeholder="Password" bind:value={pwd} />
+        <input type="password" placeholder="Password" bind:value={pwd} disabled={noPassword} />
+        <NoPasswordCheckbox bind:checked={noPassword} />
         <div class="buttons">
           <button class="back" on:click={resetSelected}>Back</button>
-          <button class="connect" on:click={attemptConnect} disabled={pwd.length < 1}>Connect</button>
+          <button class="connect" on:click={attemptConnect} disabled={!noPassword && !pwd}>Connect</button>
         </div>
       {/if}
     </div>
@@ -168,7 +171,8 @@
     letter-spacing: -1.92px;
     padding-left: 24px;
   }
-  input::placeholder {
+  input:disabled {
+    opacity: .6;
   }
   .ssid-name {
     flex: 1;
@@ -183,7 +187,7 @@
     margin: auto;
     padding-left: 24px;
   }
-  .ssid-lock {
+  .ssid-arrow {
     color: #000;
     leading-trim: both;
     text-edge: cap;
