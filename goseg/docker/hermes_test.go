@@ -247,3 +247,30 @@ func envValue(env []string, key string) (string, bool) {
 	}
 	return "", false
 }
+
+func TestHermesDashboardUsesDedicatedLogin(t *testing.T) {
+	setupHermesContainerConfTest(t, true, "separate-api-server-key")
+	for _, hash := range []string{"", "dashboard-hash"} {
+		settings := config.HermesConf()
+		settings.DashboardPasswordHash = hash
+		if err := config.UpdateHermesConfig(settings); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := hermesContainerConf(HermesContainerName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enabled, _ := envValue(cfg.Env, "HERMES_DASHBOARD")
+		user, _ := envValue(cfg.Env, "HERMES_DASHBOARD_BASIC_AUTH_USERNAME")
+		got, _ := envValue(cfg.Env, "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH")
+		if hash == "" && (enabled != "false" || user != "" || got != "") {
+			t.Fatal("dashboard must be off without a password")
+		}
+		if hash != "" && (enabled != "true" || user != "hermes" || got != hash) {
+			t.Fatal("dashboard must use its saved password hash")
+		}
+		if _, ok := envValue(cfg.Env, "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD"); ok {
+			t.Fatal("unexpected plaintext dashboard password")
+		}
+	}
+}

@@ -69,16 +69,19 @@ func applyHermesDefaults(target *structs.HermesConfig) {
 	if target.Image == "" {
 		target.Image = defaults.HermesConfig.Image
 	}
-	if target.HermesVersion == "" {
+	// Version-server images append the GroundSeg commit and platform digest.
+	image, _, _ := strings.Cut(target.Image, "@")
+	currentRelease := image == defaults.HermesConfig.Image || strings.HasPrefix(image, defaults.HermesConfig.Image+"-")
+	if currentRelease || target.HermesVersion == "" {
 		target.HermesVersion = defaults.HermesConfig.HermesVersion
 	}
-	if target.HermesAgentRef == "" {
+	if currentRelease || target.HermesAgentRef == "" {
 		target.HermesAgentRef = defaults.HermesConfig.HermesAgentRef
 	}
-	if target.TlonAdapterVersion == "" {
+	if currentRelease || target.TlonAdapterVersion == "" {
 		target.TlonAdapterVersion = defaults.HermesConfig.TlonAdapterVersion
 	}
-	if target.TlonAdapterRef == "" {
+	if currentRelease || target.TlonAdapterRef == "" {
 		target.TlonAdapterRef = defaults.HermesConfig.TlonAdapterRef
 	}
 	if target.ModelProvider == "" {

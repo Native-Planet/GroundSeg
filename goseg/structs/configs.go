@@ -327,6 +327,8 @@ type HermesConfig struct {
 	APIEnabled         bool   `json:"api_enabled"`
 	APIKey             string `json:"api_key"`
 	AccessCode         string `json:"access_code"`
+
+	DashboardPasswordHash string `json:"dashboard_password_hash,omitempty"`
 }
 
 // BeszelConfig stores the monitoring Hub settings.

@@ -336,6 +336,8 @@ type WsHermesAction struct {
 	WebURL         string `json:"webUrl"`
 	APIEnabled     bool   `json:"apiEnabled"`
 	APIKey         string `json:"apiKey"`
+
+	DashboardPassword string `json:"dashboardPassword"`
 }
 
 type WsDevAction struct {

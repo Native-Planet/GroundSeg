@@ -7,18 +7,22 @@ on:
         description: Docker image name to push
         required: false
         default: nativeplanet/hermes-tlon
-      hermes_agent_ref:
-        description: Hermes Agent git ref
+      hermes_image:
+        description: Hermes Agent base image pinned by digest
         required: false
-        default: 9de9c25f620ff7f1ce0fd5457d596052d5159596
+        default: nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
+      hermes_agent_ref:
+        description: Commit packaged in the Hermes Agent base image
+        required: false
+        default: a6a705983d77be85fa50121eb5f7768f4f6c321d
       hermes_lcm_ref:
         description: Hermes LCM git ref
         required: false
-        default: 34043036d12f69d0089c4630eb9acfb2d9424b4c
+        default: 49e99a272d2d461e5c90732e7ef2bc20e96f0826
       tlon_apps_ref:
         description: tlon-apps git ref
         required: false
-        default: 15fc26bd9d8a13345d54f4c7b3e00601a2e0996f
+        default: 8d3a03f4144997dab5f41dcacce7aea6a6313f6c
       push:
         description: Push image to Docker Hub
         required: false
@@ -68,10 +72,11 @@ permissions:
 
 env:
   DEFAULT_IMAGE: nativeplanet/hermes-tlon
-  HERMES_IMAGE_TAG: 0.18.2-0.5.0
-  HERMES_AGENT_REF: 9de9c25f620ff7f1ce0fd5457d596052d5159596
-  HERMES_LCM_REF: 34043036d12f69d0089c4630eb9acfb2d9424b4c
-  TLON_APPS_REF: 15fc26bd9d8a13345d54f4c7b3e00601a2e0996f
+  HERMES_IMAGE_TAG: 1.0.8-0.15.0
+  HERMES_IMAGE: nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
+  HERMES_AGENT_REF: a6a705983d77be85fa50121eb5f7768f4f6c321d
+  HERMES_LCM_REF: 49e99a272d2d461e5c90732e7ef2bc20e96f0826
+  TLON_APPS_REF: 8d3a03f4144997dab5f41dcacce7aea6a6313f6c
   VERSION_AUTH: ${{ secrets.VERSION_AUTH }}
 
 jobs:
@@ -111,15 +116,17 @@ jobs:
             update_version_server="false"
           fi
 
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "hermes-ref=$hermes_ref" >> "$GITHUB_OUTPUT"
-          echo "lcm-ref=$lcm_ref" >> "$GITHUB_OUTPUT"
-          echo "tlon-ref=$tlon_ref" >> "$GITHUB_OUTPUT"
-          echo "push=$push_image" >> "$GITHUB_OUTPUT"
-          echo "release-channel=$release_channel" >> "$GITHUB_OUTPUT"
-          echo "to-canary=$to_canary" >> "$GITHUB_OUTPUT"
-          echo "version-server=$version_server" >> "$GITHUB_OUTPUT"
-          echo "update-version-server=$update_version_server" >> "$GITHUB_OUTPUT"
+          {
+            echo "image=$image"
+            echo "hermes-ref=$hermes_ref"
+            echo "lcm-ref=$lcm_ref"
+            echo "tlon-ref=$tlon_ref"
+            echo "push=$push_image"
+            echo "release-channel=$release_channel"
+            echo "to-canary=$to_canary"
+            echo "version-server=$version_server"
+            echo "update-version-server=$update_version_server"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -142,6 +149,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: ${{ steps.args.outputs.push == 'true' }}
           build-args: |
+            HERMES_IMAGE=${{ inputs.hermes_image || env.HERMES_IMAGE }}
             HERMES_AGENT_REF=${{ steps.args.outputs.hermes-ref }}
             HERMES_LCM_REF=${{ steps.args.outputs.lcm-ref }}
             TLON_APPS_REF=${{ steps.args.outputs.tlon-ref }}

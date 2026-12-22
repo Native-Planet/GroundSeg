@@ -492,6 +492,7 @@ func constructProfileInfo() structs.Profile {
 	if hermesConf.Port > 0 {
 		hermesURL = fmt.Sprintf("http://%s:%d", hostName, hermesConf.Port)
 	}
+	hermesInfo.Info.DashboardPasswordSet = hermesConf.DashboardPasswordHash != ""
 	hermesInfo.Info.Enabled = hermesConf.Enabled
 	hermesInfo.Info.Running = hermesRunning
 	hermesInfo.Info.URL = hermesURL

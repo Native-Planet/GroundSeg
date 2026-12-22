@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# GroundSeg owns both named volumes. Hand root-owned files to the gateway user
+# before rendering any user-controlled configuration or starting tmux.
+if [ "$(id -u)" = 0 ]; then
+  for volume in /opt/data /workspace; do
+    if [ "$(stat -c %u "$volume")" = 0 ]; then
+      find "$volume" -xdev -uid 0 -exec chown -h hermes:hermes {} +
+    fi
+  done
+  exec setpriv --reuid=hermes --regid=hermes --init-groups "$0" "$@"
+fi
+
 HERMES_HOME="${HERMES_HOME:-/opt/data}"
 HERMES_WORKSPACE="${HERMES_WORKSPACE:-/workspace}"
 HERMES_CONTAINER_HOME="${HERMES_CONTAINER_HOME:-$HERMES_WORKSPACE/home}"
 HOME="$HERMES_CONTAINER_HOME"
-HERMES_AGENT_DIR="${HERMES_AGENT_DIR:-/opt/hermes-agent}"
+HERMES_AGENT_DIR="${HERMES_AGENT_DIR:-/opt/hermes}"
 TLON_ADAPTER_DIR="${TLON_ADAPTER_DIR:-/opt/tlon-apps/packages/hermes-tlon-adapter}"
 TLON_SKILL_DIR="${TLON_SKILL_DIR:-/opt/tlon-apps/packages/tlon-skill}"
 TLON_CLI="${TLON_CLI:-/usr/local/bin/tlon}"
@@ -118,7 +129,7 @@ def upsert_managed_block(target, rel, *, replace_default_soul=False, memory_file
 
     if start in current and end in current:
         pattern = re.compile(re.escape(start) + r".*?" + re.escape(end) + r"\n?", re.S)
-        updated = pattern.sub(block, current)
+        updated = pattern.sub(lambda _: block, current)
     elif replace_default_soul and current.strip().startswith(default_soul):
         updated = block
     elif current.strip():
@@ -134,7 +145,11 @@ upsert_managed_block(home / ".hermes.md", "hermes/.hermes.md")
 upsert_managed_block(home / "memories" / "USER.md", "hermes/USER.md", memory_file=True)
 
 config_path = home / "config.yaml"
-config = yaml.safe_load(config_path.read_text()) if config_path.exists() else {}
+if config_path.exists():
+    config = yaml.safe_load(config_path.read_text())
+else:
+    from hermes_cli.config_defaults import DEFAULT_CONFIG
+    config = {"_config_version": DEFAULT_CONFIG["_config_version"]}
 if not isinstance(config, dict):
     config = {}
 
@@ -261,27 +276,19 @@ if web_search_backend or web_extract_backend:
         web_config["extract_backend"] = web_extract_backend
     config["web"] = web_config
 
+webapp = config.get("webapp")
+if not isinstance(webapp, dict):
+    webapp = config["webapp"] = {}
+webapp["enabled"] = os.environ.get("HERMES_DASHBOARD", "").lower() in {"1", "true", "yes"}
+webapp["host"] = os.environ.get("HERMES_DASHBOARD_HOST") or "0.0.0.0"
+webapp["port"] = env_int("HERMES_DASHBOARD_PORT", 9119)
+
 config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
 PY
 
 if [ -d "$HERMES_AGENT_DIR/skills" ] && [ -f "$HERMES_AGENT_DIR/tools/skills_sync.py" ]; then
   python3 "$HERMES_AGENT_DIR/tools/skills_sync.py" || true
 fi
-
-case "${HERMES_DASHBOARD:-}" in
-  1|true|TRUE|True|yes|YES|Yes)
-    dash_host="${HERMES_DASHBOARD_HOST:-0.0.0.0}"
-    dash_port="${HERMES_DASHBOARD_PORT:-9119}"
-    dash_args=(--host "$dash_host" --port "$dash_port" --no-open)
-    if [ "$dash_host" != "127.0.0.1" ] && [ "$dash_host" != "localhost" ]; then
-      dash_args+=(--insecure)
-    fi
-    (
-      stdbuf -oL -eL hermes dashboard "${dash_args[@]}" 2>&1 \
-        | sed -u 's/^/[dashboard] /'
-    ) &
-    ;;
-esac
 
 if [ $# -gt 0 ] && command -v "$1" >/dev/null 2>&1; then
   exec "$@"
