@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"groundseg/broadcast"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"golang.org/x/crypto/scrypt"
 )
 
 func HermesHandler(msg []byte) error {
@@ -246,7 +249,30 @@ func handleHermesRestart() {
 	docker.HermesTransBus <- structs.Event{Type: "restart", Data: "success"}
 }
 
+// Match the scrypt encoding used by Hermes plugins/dashboard_auth/basic.
+func hashHermesDashboardPassword(password string) (string, error) {
+	if strings.TrimSpace(password) == "" || len(password) > 1024 {
+		return "", fmt.Errorf("Hermes dashboard password must be nonblank and at most 1024 bytes")
+	}
+	const n, r, p = 1 << 14, 8, 1
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	key, err := scrypt.Key([]byte(password), salt, n, r, p, 32)
+	if err != nil {
+		return "", fmt.Errorf("hash Hermes dashboard password: %w", err)
+	}
+	return fmt.Sprintf("scrypt$%d$%d$%d$%s$%s", n, r, p,
+		base64.StdEncoding.EncodeToString(salt), base64.StdEncoding.EncodeToString(key)), nil
+}
+
 func applyHermesPayload(payload structs.WsHermesAction, hermesConf *structs.HermesConfig) error {
+	if payload.DashboardPassword != "" {
+		hash, err := hashHermesDashboardPassword(payload.DashboardPassword)
+		if err != nil {
+			return err
+		}
+		hermesConf.DashboardPasswordHash = hash
+	}
 	if ship := docker.NormalizeHermesShip(payload.Ship); ship != "" {
 		hermesConf.Ship = ship
 	}
@@ -337,18 +363,6 @@ func applyHermesPayload(payload structs.WsHermesAction, hermesConf *structs.Herm
 	if strings.TrimSpace(hermesConf.Model) == "" {
 		hermesConf.Model = docker.DefaultHermesModel
 	}
-	if strings.TrimSpace(hermesConf.HermesVersion) == "" {
-		hermesConf.HermesVersion = docker.DefaultHermesVersion
-	}
-	if strings.TrimSpace(hermesConf.HermesAgentRef) == "" {
-		hermesConf.HermesAgentRef = docker.DefaultHermesAgentRef
-	}
-	if strings.TrimSpace(hermesConf.TlonAdapterVersion) == "" {
-		hermesConf.TlonAdapterVersion = docker.DefaultHermesTlonAdapterVersion
-	}
-	if strings.TrimSpace(hermesConf.TlonAdapterRef) == "" {
-		hermesConf.TlonAdapterRef = docker.DefaultHermesTlonAdapterRef
-	}
 	if strings.TrimSpace(hermesConf.WebProvider) != "" && docker.NormalizeHermesWebProvider(hermesConf.WebProvider) == "" {
 		return fmt.Errorf("unsupported Hermes web provider %q", hermesConf.WebProvider)
 	}
@@ -385,8 +399,8 @@ func validateRunnableHermes(hermesConf structs.HermesConfig) error {
 			return fmt.Errorf("Hermes web URL is required for %s", webProvider)
 		}
 	}
-	if hermesConf.APIEnabled && strings.TrimSpace(hermesConf.APIKey) == "" {
-		return fmt.Errorf("Hermes API key is required when the API server is enabled")
+	if hermesConf.APIEnabled && len([]rune(strings.TrimSpace(hermesConf.APIKey))) < 16 {
+		return fmt.Errorf("Hermes API server key must be at least 16 characters")
 	}
 	installed, err := docker.ImageRefExists(docker.HermesImageOrDefault(hermesConf.Image))
 	if err != nil {

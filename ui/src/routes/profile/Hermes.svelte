@@ -31,7 +31,7 @@
   $: webCredentialReady = webProvider.trim().length < 1
     || (webProviderUsesUrl ? webUrl.trim().length > 0 : webApiKey.trim().length > 0 || webApiKeyPlaceholder.length > 0)
   $: apiKeySaved = info?.apiKeySet || false
-  $: apiKeyPlaceholder = apiKeySaved ? "Saved" : ""
+  $: apiKeyPlaceholder = apiKeySaved ? "Saved" : "At least 16 characters"
   $: apiKeyReady = !apiEnabled || apiKey.trim().length > 0 || apiKeySaved
   $: tInstall = transition?.install || ""
   $: tToggle = transition?.toggle || ""
@@ -45,7 +45,7 @@
   $: canConfigure = selectedShip.length > 0 && owner.trim().length > 0 && providerApiKeyReady && webCredentialReady && apiKeyReady
   $: canToggle = enabled || (canConfigure && attachedRunning && imageReady)
   $: busy = tInstall.length > 0 || tToggle.length > 0 || tSave.length > 0 || tRestart.length > 0
-  $: dashboardReady = running && url != "#"
+  $: dashboardReady = running && info?.dashboardPasswordSet && url != "#"
   $: activity = tInstall || tToggle || tSave || tRestart
   $: activityText = transitionText(activity)
   $: imageActionMode = selectedImageChanged || !imageInstalled ? "install" : updateAvailable ? "update" : "installed"
@@ -59,6 +59,7 @@
   let modelProvider = "openrouter"
   let model = "deepseek/deepseek-v4-flash"
   let providerApiKey = ""
+  let dashboardPassword = ""
   let webProvider = ""
   let webApiKey = ""
   let webUrl = ""
@@ -167,6 +168,7 @@
     modelProvider = info?.modelProvider || "openrouter"
     model = info?.model || "deepseek/deepseek-v4-flash"
     providerApiKey = ""
+    dashboardPassword = ""
     webProvider = info?.webProvider || ""
     webApiKey = ""
     webUrl = info?.webUrl || ""
@@ -202,6 +204,7 @@
     modelProvider: modelProvider.trim(),
     model: model.trim(),
     providerApiKey: providerApiKey.trim(),
+    dashboardPassword,
     webProvider: webProvider.trim(),
     webApiKey: webApiKey.trim(),
     webUrl: webUrl.trim(),
@@ -382,7 +385,7 @@
     </label>
   </div>
 
-  <div class="grid key-grid">
+  <div class="grid">
     <label>
       <span>API Key</span>
       <input
@@ -391,6 +394,15 @@
         bind:value={providerApiKey}
         on:input={markDirty}
         placeholder={providerApiKeyPlaceholder} />
+    </label>
+    <label>
+      <span>Dashboard password (user hermes)</span>
+      <input
+        type="password"
+        autocomplete="new-password"
+        bind:value={dashboardPassword}
+        on:input={markDirty}
+        placeholder={info?.dashboardPasswordSet ? "Saved" : "Set to enable"} />
     </label>
   </div>
 
@@ -587,9 +599,6 @@
     grid-template-columns: 1fr 1fr;
     gap: 24px;
     margin-top: 32px;
-  }
-  .key-grid {
-    grid-template-columns: 1fr;
   }
   label {
     display: flex;

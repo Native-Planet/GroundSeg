@@ -3,6 +3,7 @@ package docker
 import (
 	"fmt"
 	"groundseg/config"
+	"groundseg/defaults"
 	"groundseg/structs"
 	"net"
 	neturl "net/url"
@@ -17,21 +18,16 @@ import (
 )
 
 const (
-	HermesContainerName             = "hermes"
-	HermesDataVolumeName            = "hermes"
-	HermesWorkspaceVolumeName       = "hermes_workspace"
-	HermesTlonSkillDir              = "/opt/data/tlon-skill"
-	hermesConfigVersionLabel        = "nativeplanet.groundseg.hermes.config-version"
-	hermesConfigVersion             = "2026-06-28-hermes-tmux-searxng"
-	DefaultHermesImage              = "registry.hub.docker.com/nativeplanet/hermes-tlon:0.18.2-0.5.0"
-	DefaultHermesModelProvider      = "openrouter"
-	DefaultHermesModel              = "deepseek/deepseek-v4-flash"
-	DefaultHermesVersion            = "0.18.2"
-	DefaultHermesAgentRef           = "9de9c25f620ff7f1ce0fd5457d596052d5159596"
-	DefaultHermesTlonAdapterVersion = "0.5.0"
-	DefaultHermesTlonAdapterRef     = "15fc26bd9d8a13345d54f4c7b3e00601a2e0996f"
-	DefaultHermesDashboardHostPort  = 19119
-	HermesDashboardContainerPort    = 9119
+	HermesContainerName            = "hermes"
+	HermesDataVolumeName           = "hermes"
+	HermesWorkspaceVolumeName      = "hermes_workspace"
+	HermesTlonSkillDir             = "/opt/data/tlon-skill"
+	hermesConfigVersionLabel       = "nativeplanet.groundseg.hermes.config-version"
+	hermesConfigVersion            = "hermes-1.0.8-webapp"
+	DefaultHermesModelProvider     = "openrouter"
+	DefaultHermesModel             = "deepseek/deepseek-v4-flash"
+	DefaultHermesDashboardHostPort = 19119
+	HermesDashboardContainerPort   = 9119
 )
 
 type hermesShipTarget struct {
@@ -96,7 +92,7 @@ func HermesImageOrDefault(image string) string {
 	if image, err := HermesVersionServerImage(); err == nil && image != "" {
 		return image
 	}
-	return DefaultHermesImage
+	return defaults.HermesConfig.Image
 }
 
 func HermesVersionServerImage() (string, error) {
@@ -211,28 +207,28 @@ func HermesVersionOrDefault(version string) string {
 	if version = strings.TrimSpace(version); version != "" {
 		return version
 	}
-	return DefaultHermesVersion
+	return defaults.HermesConfig.HermesVersion
 }
 
 func HermesAgentRefOrDefault(ref string) string {
 	if ref = strings.TrimSpace(ref); ref != "" {
 		return ref
 	}
-	return DefaultHermesAgentRef
+	return defaults.HermesConfig.HermesAgentRef
 }
 
 func HermesTlonAdapterVersionOrDefault(version string) string {
 	if version = strings.TrimSpace(version); version != "" {
 		return version
 	}
-	return DefaultHermesTlonAdapterVersion
+	return defaults.HermesConfig.TlonAdapterVersion
 }
 
 func HermesTlonAdapterRefOrDefault(ref string) string {
 	if ref = strings.TrimSpace(ref); ref != "" {
 		return ref
 	}
-	return DefaultHermesTlonAdapterRef
+	return defaults.HermesConfig.TlonAdapterRef
 }
 
 func NormalizeHermesShip(ship string) string {
@@ -332,11 +328,10 @@ func hermesContainerConf(containerName string) (container.Config, container.Host
 		"HERMES_EXEC_ASK=true",
 		"LCM_DATABASE_PATH=/opt/data/lcm.db",
 		"HOME=/workspace/home",
-		"HERMES_DASHBOARD=1",
+		fmt.Sprintf("HERMES_DASHBOARD=%t", hermesConf.DashboardPasswordHash != ""),
 		"HERMES_DASHBOARD_HOST=0.0.0.0",
 		fmt.Sprintf("HERMES_DASHBOARD_PORT=%d", HermesDashboardContainerPort),
 		fmt.Sprintf("API_SERVER_ENABLED=%t", hermesConf.APIEnabled),
-		"HERMES_ALLOW_CONFIG_WRITE=true",
 		fmt.Sprintf("HERMES_INFERENCE_PROVIDER=%s", HermesModelProviderOrDefault(hermesConf.ModelProvider)),
 		fmt.Sprintf("HERMES_MODEL_PROVIDER=%s", HermesModelProviderOrDefault(hermesConf.ModelProvider)),
 		fmt.Sprintf("HERMES_MODEL=%s", HermesModelOrDefault(hermesConf.Model)),
@@ -389,6 +384,10 @@ func hermesContainerConf(containerName string) (container.Config, container.Host
 		fmt.Sprintf("TLON_SHIP_URL=%s", shipURL),
 		fmt.Sprintf("TLON_SHIP_NAME=%s", attachedShip),
 		fmt.Sprintf("TLON_SHIP_CODE=%s", accessCode),
+	}
+	if hermesConf.DashboardPasswordHash != "" {
+		environment = append(environment, "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=hermes",
+			"HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH="+hermesConf.DashboardPasswordHash)
 	}
 	apiKeyEnv := HermesProviderAPIKeyEnv(hermesConf.ModelProvider)
 	apiKey := strings.TrimSpace(hermesConf.ProviderAPIKey)
@@ -505,11 +504,11 @@ managed_env_tmp="$(mktemp)"
     OPENCODE_GO_API_KEY OPENCODE_ZEN_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY \
     PARALLEL_API_KEY SEARXNG_URL STEPFUN_API_KEY TAVILY_API_KEY XAI_API_KEY XIAOMI_API_KEY ZAI_API_KEY Z_AI_API_KEY \
     HERMES_CONTAINER_HOME HERMES_DASHBOARD HERMES_DASHBOARD_HOST HERMES_DASHBOARD_PORT \
-    HERMES_ALLOW_CONFIG_WRITE HERMES_EXEC_ASK HERMES_GATEWAY_SESSION HERMES_HOME HERMES_INFERENCE_PROVIDER \
+    HERMES_EXEC_ASK HERMES_GATEWAY_SESSION HERMES_INFERENCE_PROVIDER \
     HERMES_INTERACTIVE HERMES_MODEL HERMES_MODEL_PROVIDER HERMES_OPENROUTER_CACHE \
     HERMES_TLON_ADAPTER_DIR HERMES_TLON_TOOLSET HERMES_TLON_TOOLSETS HERMES_WEB_BACKEND \
     HERMES_WEB_EXTRACT_BACKEND HERMES_WEB_SEARCH_BACKEND HERMES_WORKSPACE \
-    HERMES_WORKSPACE_DIR HOME LCM_DATABASE_PATH TERMINAL_CWD TERMINAL_ENV TERMINAL_LOCAL_PERSISTENT \
+    HERMES_WORKSPACE_DIR HOME LCM_DATABASE_PATH TERMINAL_ENV TERMINAL_LOCAL_PERSISTENT \
     TERMINAL_MAX_FOREGROUND_TIMEOUT TERMINAL_TIMEOUT TLON_ACCESS_CODE TLON_ALLOWED_USERS \
     TLON_ALLOW_ALL_USERS TLON_AUTO_ACCEPT_DM_INVITES TLON_AUTO_ACCEPT_GROUP_INVITES \
     TLON_AUTO_DISCOVER TLON_BOT_ALIASES TLON_BOT_MENTIONS TLON_CHANNELS TLON_CHANNEL_RULES \

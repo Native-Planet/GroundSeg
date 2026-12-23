@@ -249,7 +249,13 @@ func resolveShellTarget(target string, patp string) (string, []string, string) {
 		if _, err := docker.GetContainerRunningStatus(docker.HermesContainerName); err != nil {
 			return "", nil, "Hermes container is not running"
 		}
-		return docker.HermesContainerName, []string{"bash", "-lc", "if command -v tmux >/dev/null 2>&1 && tmux has-session -t hermes 2>/dev/null; then exec tmux attach -t hermes:shell; fi; if command -v tmux >/dev/null 2>&1; then exec tmux new -A -s hermes-shell; fi; exec bash -l"}, ""
+		// The tmux socket belongs to the gateway user that owns the Hermes data volume.
+		return docker.HermesContainerName, []string{"bash", "-c", `exec setpriv \
+  --reuid="$(stat -c %u /opt/data)" --regid="$(stat -c %g /opt/data)" --clear-groups \
+  bash -lc 'if tmux has-session -t hermes 2>/dev/null; then
+    exec tmux attach -t hermes:shell
+  fi
+  exec tmux new -A -s hermes-shell'`}, ""
 	default:
 		return "", nil, "Unsupported shell target"
 	}

@@ -148,6 +148,8 @@ type Hermes struct {
 		VersionServerImage string   `json:"versionServerImage"`
 		UpdateAvailable    bool     `json:"updateAvailable"`
 		Ships              []string `json:"ships"`
+
+		DashboardPasswordSet bool `json:"dashboardPasswordSet"`
 	} `json:"info"`
 	Transition HermesTransition `json:"transition"`
 }
